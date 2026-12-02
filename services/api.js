@@ -1230,7 +1230,21 @@ export async function enviarMensajeAsesor(payload) {
     if (typeof respuesta !== 'string' || !respuesta.trim()) {
       throw new Error(response.data?.detail || 'El asesor devolvió una respuesta vacía.');
     }
-    return respuesta;
+    const productos = Array.isArray(response.data?.productos)
+      ? response.data.productos
+          .filter((producto) =>
+            producto &&
+            Number.isSafeInteger(Number(producto.id)) &&
+            Number(producto.id) > 0 &&
+            typeof producto.nombre === 'string' &&
+            producto.nombre.trim()
+          )
+          .map((producto) => ({
+            id: Number(producto.id),
+            nombre: producto.nombre.trim(),
+          }))
+      : [];
+    return { respuesta, productos };
   } catch (error) {
     const mensaje =
       error.response?.data?.detail ||

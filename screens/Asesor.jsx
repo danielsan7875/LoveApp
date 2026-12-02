@@ -12,7 +12,8 @@ import {
   Platform,
   Image,
   Animated,
-  Modal
+  Modal,
+  Alert
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,14 +22,86 @@ import { useSelector } from 'react-redux';
 import { useForm, Controller } from 'react-hook-form';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { enviarMensajeAsesor } from '../services/api';
+import api, { enviarMensajeAsesor } from '../services/api';
 import AlertModal from '../componentes/ModalAlert';
+import ModalProducto from '../componentes/Modal';
 
 const MAX_IMAGE_BYTES = 2.8 * 1024 * 1024;
 const MAX_IMAGE_DATA_URL_LENGTH = 4 * 1024 * 1024;
 const CLAVE_LIMITE_INVITADO = 'limite_asesor_invitado';
 const MAXIMO_MENSAJES_INVITADO = 3;
 const DURACION_BLOQUEO_INVITADO = 4 * 60 * 60 * 1000;
+
+function renderizarTextoConEnlaces(texto, productos, onPressProducto) {
+  const candidatos = productos
+    .slice()
+    .sort((a, b) => b.nombre.length - a.nombre.length);
+  const textoBusqueda = texto.toLocaleLowerCase('es');
+  const esCaracterDePalabra = (caracter) => /[a-zA-Z0-9áéíóúÁÉÍÓÚñÑüÜ]/.test(caracter);
+  const segmentos = [];
+  let posicionActual = 0;
+
+  while (posicionActual < texto.length) {
+    let coincidencia = null;
+
+    candidatos.forEach((producto) => {
+      const nombreBusqueda = producto.nombre.toLocaleLowerCase('es');
+      let posicion = textoBusqueda.indexOf(nombreBusqueda, posicionActual);
+      while (posicion !== -1) {
+        const fin = posicion + producto.nombre.length;
+        const caracterAnterior = posicion > 0 ? texto[posicion - 1] : '';
+        const caracterSiguiente = fin < texto.length ? texto[fin] : '';
+        if (
+          (!caracterAnterior || !esCaracterDePalabra(caracterAnterior)) &&
+          (!caracterSiguiente || !esCaracterDePalabra(caracterSiguiente))
+        ) {
+          break;
+        }
+        posicion = textoBusqueda.indexOf(nombreBusqueda, posicion + 1);
+      }
+
+      if (
+        posicion !== -1 &&
+        (!coincidencia ||
+          posicion < coincidencia.posicion ||
+          (posicion === coincidencia.posicion && producto.nombre.length > coincidencia.producto.nombre.length))
+      ) {
+        coincidencia = { posicion, producto };
+      }
+    });
+
+    if (!coincidencia) break;
+
+    if (coincidencia.posicion > posicionActual) {
+      segmentos.push({
+        texto: texto.slice(posicionActual, coincidencia.posicion),
+      });
+    }
+
+    segmentos.push({
+      texto: texto.slice(
+        coincidencia.posicion,
+        coincidencia.posicion + coincidencia.producto.nombre.length
+      ),
+      producto: coincidencia.producto,
+    });
+    posicionActual = coincidencia.posicion + coincidencia.producto.nombre.length;
+  }
+
+  if (posicionActual < texto.length) {
+    segmentos.push({ texto: texto.slice(posicionActual) });
+  }
+
+  return segmentos.map((segmento, index) => (
+    <Text
+      key={`${segmento.producto?.id ?? 'texto'}-${index}`}
+      style={segmento.producto ? styles.productLink : undefined}
+      onPress={segmento.producto ? () => onPressProducto(segmento.producto) : undefined}
+    >
+      {segmento.texto}
+    </Text>
+  ));
+}
 
 const getImageMimeType = (uri) => {
   const extension = uri.split(/[?#]/)[0].split('.').pop()?.toLowerCase();
@@ -66,6 +139,8 @@ const Asesor = () => {
       texto: '¡Hola! Soy Angel, Asesor de Belleza. ¿En qué puedo ayudarte hoy?' 
     }
   ]);
+  const [productoSeleccionado, setProductoSeleccionado] = useState(null);
+  const [modalProductoVisible, setModalProductoVisible] = useState(false);
   
   // Estados para modales
   const [imagenModalVisible, setImagenModalVisible] = useState(false);
@@ -80,6 +155,45 @@ const Asesor = () => {
 
   const scrollViewRef = useRef(null);
   const envioEnCursoRef = useRef(false);
+  const productosCatalogoRef = useRef(null);
+  const cargaCatalogoRef = useRef(null);
+
+  const abrirProductoRecomendado = async (productoRecomendado) => {
+    try {
+      if (!productosCatalogoRef.current) {
+        if (!cargaCatalogoRef.current) {
+          cargaCatalogoRef.current = api.fetchProductos('activos')
+            .then((data) => {
+              if (data?.respuesta !== 1 || !Array.isArray(data.productos)) {
+                throw new Error('No se pudo cargar el catálogo de productos.');
+              }
+              productosCatalogoRef.current = data.productos;
+              return data.productos;
+            })
+            .finally(() => {
+              cargaCatalogoRef.current = null;
+            });
+        }
+        await cargaCatalogoRef.current;
+      }
+
+      const producto = productosCatalogoRef.current.find(
+        (item) => String(item.id_producto ?? item.id) === String(productoRecomendado.id)
+      );
+      if (!producto) {
+        throw new Error('El producto recomendado ya no está disponible.');
+      }
+
+      setProductoSeleccionado(producto);
+      setModalProductoVisible(true);
+    } catch (error) {
+      console.warn('Error abriendo un producto recomendado:', error);
+      Alert.alert(
+        'Producto no disponible',
+        error instanceof Error ? error.message : 'No se pudo abrir el producto.'
+      );
+    }
+  };
 
   useEffect(() => {
     let componenteActivo = true;
@@ -370,12 +484,13 @@ const Asesor = () => {
           role: item.remitente === 'usuario' ? 'user' : 'assistant',
           content: item.texto,
         }));
-      const respuesta = await enviarMensajeAsesor({ mensaje, historial, imagenes });
+      const resultado = await enviarMensajeAsesor({ mensaje, historial, imagenes });
 
       setChatList((prev) => [...prev, {
         id: Date.now() + 1,
         remitente: 'ia',
-        texto: respuesta,
+        texto: resultado.respuesta,
+        productos: resultado.productos,
       }]);
     } catch (error) {
       const detalle = error instanceof Error ? error.message : 'Error inesperado.';
@@ -510,7 +625,13 @@ const Asesor = () => {
                         item.remitente === 'usuario' ? styles.userText : styles.iaText
                       ]}
                     >
-                      {item.texto}
+                      {item.remitente === 'ia' && item.productos?.length
+                        ? renderizarTextoConEnlaces(
+                            item.texto,
+                            item.productos,
+                            abrirProductoRecomendado
+                          )
+                        : item.texto}
                     </Text>
                   ) : null}
                 </View>
@@ -536,6 +657,12 @@ const Asesor = () => {
               </View>
             )}
           </ScrollView>
+
+          <ModalProducto
+            visible={modalProductoVisible}
+            onClose={() => setModalProductoVisible(false)}
+            producto={productoSeleccionado}
+          />
 
           {/* Modal */}
           <Modal visible={imagenModalVisible} transparent={true} animationType="fade">
@@ -812,6 +939,11 @@ const styles = StyleSheet.create({
   bubbleText: {
     fontSize: 14,
     lineHeight: 20,
+  },
+  productLink: {
+    color: '#D81B60',
+    fontWeight: '600',
+    textDecorationLine: 'underline',
   },
   userText: {
     color: '#FFFFFF',

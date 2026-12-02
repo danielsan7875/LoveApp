@@ -3,6 +3,7 @@ import { View, Text, Image, StyleSheet, Modal, TouchableOpacity, ScrollView, Dim
 import { useSelector } from "react-redux";
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import PopAlert from '../componentes/PopAlert.jsx';
 import ConfirmModal from './ConfirmModal';
@@ -12,6 +13,7 @@ const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
 export default function ModalProducto({ visible, onClose, producto }) {
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const [alertaModal, setAlertaModal] = useState(false);
   const [alertaLogin, setAlertaLogin] = useState(false);
   const [modalCantidadVisible, setModalCantidadVisible] = useState(false); 
@@ -73,7 +75,7 @@ export default function ModalProducto({ visible, onClose, producto }) {
       <View style={styles.container}>
 
         {alertaModal && (
-          <View style={styles.alertModalContainer}>
+          <View style={[styles.alertModalContainer, { top: insets.top + 10 }]}>
             <PopAlert 
               text="Agregado al carrito" 
               iconName="cart" 
@@ -84,14 +86,17 @@ export default function ModalProducto({ visible, onClose, producto }) {
         )}
         
         {/* ENCABEZADO SUPERIOR */}
-        <View style={styles.headerRow}>
+        <View style={[styles.headerRow, { top: insets.top + 10 }]}>
           <TouchableOpacity onPress={onClose} style={styles.iconButton}>
             <Ionicons name="arrow-back" size={24} color="#333" />
           </TouchableOpacity>
         </View>
 
         {/* CONTENIDO DESLIZABLE */}
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 + insets.bottom }]}
+        >
           
           {/* SECCIÓN DEL CARRUSEL Y PUNTOS */}
           <View style={styles.carouselWrapper}>
@@ -187,7 +192,7 @@ export default function ModalProducto({ visible, onClose, producto }) {
         </ScrollView>
 
         {/* CARRITO */}
-        <View style={styles.bottomActions}>
+        <View style={[styles.bottomActions, { paddingBottom: 18 + insets.bottom }]}>
           <TouchableOpacity style={styles.buyNowBtn} onPress={handleAgregarPress}>
             <Text style={styles.buyNowTxt}>Añadir al carrito</Text>
           </TouchableOpacity>
@@ -227,7 +232,6 @@ const styles = StyleSheet.create({
   },
   headerRow: {
     position: 'absolute',
-    top: 40,
     left: 20,
     right: 20,
     flexDirection: 'row',
@@ -410,7 +414,7 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundColor: '#ffffff',
     paddingHorizontal: 20,
-    paddingVertical: 18,
+    paddingTop: 18,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -453,7 +457,6 @@ const styles = StyleSheet.create({
   },
   alertModalContainer: {
     position: 'absolute',
-    top: 50,
     alignSelf: 'center',
     zIndex: 9999,
     elevation: 10,
