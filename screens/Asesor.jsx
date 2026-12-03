@@ -139,6 +139,8 @@ const Asesor = () => {
       texto: '¡Hola! Soy Angel, Asesor de Belleza. ¿En qué puedo ayudarte hoy?' 
     }
   ]);
+  const [respuestaAnimandose, setRespuestaAnimandose] = useState(null);
+  const [caracteresVisibles, setCaracteresVisibles] = useState(0);
   const [productoSeleccionado, setProductoSeleccionado] = useState(null);
   const [modalProductoVisible, setModalProductoVisible] = useState(false);
   
@@ -274,6 +276,27 @@ const Asesor = () => {
     };
   }, [estaEscribiendo]);
 
+  useEffect(() => {
+    if (!respuestaAnimandose) {
+      setCaracteresVisibles(0);
+      return undefined;
+    }
+
+    let caracteres = 0;
+    const totalCaracteres = Array.from(respuestaAnimandose.texto).length;
+    const intervalo = setInterval(() => {
+      caracteres += 1;
+      setCaracteresVisibles(caracteres);
+
+      if (caracteres >= totalCaracteres) {
+        clearInterval(intervalo);
+        setRespuestaAnimandose(null);
+      }
+    }, 18);
+
+    return () => clearInterval(intervalo);
+  }, [respuestaAnimandose]);
+
   const seleccionarImagenGaleria = async () => {
     const espaciosDisponibles = 3 - imagenesSeleccionadas.length;
     if (espaciosDisponibles <= 0) {
@@ -401,7 +424,7 @@ const Asesor = () => {
   // ENVIAR LA PETICION DE CONSULTA
   const onSubmit = async (data) => {
     if (!data.mensaje.trim() && data.imagenes.length === 0) return;
-    if (estaEscribiendo || envioEnCursoRef.current) return;
+    if (estaEscribiendo || respuestaAnimandose || envioEnCursoRef.current) return;
     if (!autenticacionCargada) return;
 
     if (!sesionActiva) {
@@ -486,12 +509,14 @@ const Asesor = () => {
         }));
       const resultado = await enviarMensajeAsesor({ mensaje, historial, imagenes });
 
-      setChatList((prev) => [...prev, {
+      const respuesta = {
         id: Date.now() + 1,
         remitente: 'ia',
         texto: resultado.respuesta,
         productos: resultado.productos,
-      }]);
+      };
+      setChatList((prev) => [...prev, respuesta]);
+      setRespuestaAnimandose(respuesta);
     } catch (error) {
       const detalle = error instanceof Error ? error.message : 'Error inesperado.';
       const respuestaError = {
@@ -500,6 +525,7 @@ const Asesor = () => {
         texto: `No pude conectar con Ángel: ${detalle}`,
       };
       setChatList((prev) => [...prev, respuestaError]);
+      setRespuestaAnimandose(respuestaError);
     } finally {
       EstaEscribiendoState(false);
       envioEnCursoRef.current = false;
@@ -529,6 +555,7 @@ const Asesor = () => {
   const translateY3 = punto3.interpolate({ inputRange: [0, 1], outputRange: [0, -5] });
   const botonEnvioDeshabilitado =
     estaEscribiendo ||
+    Boolean(respuestaAnimandose) ||
     !autenticacionCargada ||
     (!sesionActiva && !limiteInvitadoCargado);
   const bloqueoInvitadoActivo = usoInvitado.bloqueadoHasta > Date.now();
@@ -581,62 +608,70 @@ const Asesor = () => {
             onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
             showsVerticalScrollIndicator={false}
           >
-            {chatList.map((item) => (
-              <View
-                key={item.id}
-                style={[
-                  styles.bubbleRow,
-                  item.remitente === 'usuario' ? styles.userRowAlign : styles.iaRowAlign
-                ]}
-              >
-                {item.remitente === 'ia' && (
-                  <View style={styles.avatarChatContainer}>
-                    <Image 
-                      source={require('../assets/angel2.png')} 
-                      style={styles.avatarChatImage} 
-                    />
-                  </View>
-                )}
+            {chatList.map((item) => {
+              const textoVisible = item.id === respuestaAnimandose?.id
+                ? Array.from(respuestaAnimandose.texto)
+                    .slice(0, caracteresVisibles)
+                    .join('')
+                : item.texto;
 
+              return (
                 <View
+                  key={item.id}
                   style={[
-                    styles.bubble,
-                    item.remitente === 'usuario' ? styles.userBubble : styles.iaBubble
+                    styles.bubbleRow,
+                    item.remitente === 'usuario' ? styles.userRowAlign : styles.iaRowAlign
                   ]}
                 >
-                  {/* Imágenes enviadas dentro de la burbuja */}
-                  {item.imagenes && item.imagenes.length > 0 && (
-                    <View style={styles.chatImagesContainer}>
-                      {item.imagenes.map((imgUri, idx) => (
-                        <TouchableOpacity 
-                          key={idx} 
-                          onPress={() => abrirPrevisualizacionModal(imgUri)}
-                        >
-                          <Image source={{ uri: imgUri }} style={styles.chatImageItem} />
-                        </TouchableOpacity>
-                      ))}
+                  {item.remitente === 'ia' && (
+                    <View style={styles.avatarChatContainer}>
+                      <Image 
+                        source={require('../assets/angel2.png')} 
+                        style={styles.avatarChatImage} 
+                      />
                     </View>
                   )}
 
-                  {item.texto ? (
-                    <Text
-                      style={[
-                        styles.bubbleText,
-                        item.remitente === 'usuario' ? styles.userText : styles.iaText
-                      ]}
-                    >
-                      {item.remitente === 'ia' && item.productos?.length
-                        ? renderizarTextoConEnlaces(
-                            item.texto,
-                            item.productos,
-                            abrirProductoRecomendado
-                          )
-                        : item.texto}
-                    </Text>
-                  ) : null}
+                  <View
+                    style={[
+                      styles.bubble,
+                      item.remitente === 'usuario' ? styles.userBubble : styles.iaBubble
+                    ]}
+                  >
+                    {/* Imágenes enviadas dentro de la burbuja */}
+                    {item.imagenes && item.imagenes.length > 0 && (
+                      <View style={styles.chatImagesContainer}>
+                        {item.imagenes.map((imgUri, idx) => (
+                          <TouchableOpacity 
+                            key={idx} 
+                            onPress={() => abrirPrevisualizacionModal(imgUri)}
+                          >
+                            <Image source={{ uri: imgUri }} style={styles.chatImageItem} />
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    )}
+
+                    {textoVisible ? (
+                      <Text
+                        style={[
+                          styles.bubbleText,
+                          item.remitente === 'usuario' ? styles.userText : styles.iaText
+                        ]}
+                      >
+                        {item.remitente === 'ia' && item.productos?.length
+                          ? renderizarTextoConEnlaces(
+                              textoVisible,
+                              item.productos,
+                              abrirProductoRecomendado
+                            )
+                          : textoVisible}
+                      </Text>
+                    ) : null}
+                  </View>
                 </View>
-              </View>
-            ))}
+              );
+            })}
 
             {/* Burbuja  "Escribiendo..." */}
             {estaEscribiendo && (
