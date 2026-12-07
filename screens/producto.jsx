@@ -17,11 +17,16 @@ import HearBarra from '../componentes/hear.jsx';
 import LoginBarra from '../componentes/loginbarra.jsx';
 import Cards from '../componentes/Cards.jsx';
 import ModalProducto from '../componentes/Modal';
+import ModalSinConexion from '../componentes/ModalSinConexion';
 import Categoria from '../componentes/categoriafiltro.jsx';
 import api from '../services/api';
 import PopAlert from '../componentes/PopAlert.jsx';
 import { obtenerWishlistRemotaThunk } from '../redux/wishlistSlice';
 
+const esErrorSinConexion = (error) =>
+  error?.isAxiosError &&
+  !error.response &&
+  !['ERR_CANCELED', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code);
 
 const Producto = ({ route }) => {
   const dispatch = useDispatch();
@@ -37,6 +42,8 @@ const Producto = ({ route }) => {
   const [cargandoProductos, setCargandoProductos] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(null);
+  const [sinConexionVisible, setSinConexionVisible] = useState(false);
+  const [reintentandoConexion, setReintentandoConexion] = useState(false);
   const [paginaActual, setPaginaActual] = useState(1);
   const productosPorPagina = 16;
   const productosScrollRef = useRef(null);
@@ -50,7 +57,6 @@ const Producto = ({ route }) => {
       .replace(/[\u0300-\u036f]/g, '')
       .trim()
       .toLowerCase();
-
 
   // -- Alerta Pop para avisar al carrito
   const [alerta, setAlerta] = useState(false);
@@ -75,6 +81,7 @@ const Producto = ({ route }) => {
       setResultados([]);
       return false;
     } catch (error) {
+      if (esErrorSinConexion(error)) setSinConexionVisible(true);
       console.warn(
         "Error cargando productos remotos:",
         error.response?.data || error.message
@@ -94,6 +101,7 @@ const Producto = ({ route }) => {
       }
       return false;
     } catch (error) {
+      if (esErrorSinConexion(error)) setSinConexionVisible(true);
       console.warn("Error cargando categorías remotas:", error);
       return false;
     }
@@ -126,6 +134,19 @@ const Producto = ({ route }) => {
       }
     } finally {
       setRefreshing(false);
+    }
+  };
+
+  const reintentarCarga = async () => {
+    setReintentandoConexion(true);
+    try {
+      const resultados = await Promise.all([
+        cargarProductosRemotos(),
+        cargarCategoriasRemotas(),
+      ]);
+      if (resultados.every(Boolean)) setSinConexionVisible(false);
+    } finally {
+      setReintentandoConexion(false);
     }
   };
 
@@ -267,6 +288,12 @@ const Producto = ({ route }) => {
               producto={productoActivo}
             />
           </ScrollView>
+
+          <ModalSinConexion
+            visible={sinConexionVisible}
+            reintentando={reintentandoConexion}
+            onReintentar={reintentarCarga}
+          />
         </View>
       </SafeAreaView>
     </SafeAreaProvider>
